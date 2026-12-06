@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { goalName, Collapsible } from './common.jsx'
 
 const GOAL_INFO = {
-  understand: 'Explain why the code behaves this way. Works for any code, including code you didn\'t write.',
-  fix: 'Also propose code changes. You review each one and decide what to apply, and you can undo it.',
+  understand: "Learn how the code runs and what each part does. Works for any code, including code you didn't write.",
+  fix: 'Investigate a known or suspected problem: the likely issue, a suggested fix, and why it works. You decide '
+    + 'whether to apply it, and you can undo it afterwards.',
 }
 
 export default function RequestPanel(props) {

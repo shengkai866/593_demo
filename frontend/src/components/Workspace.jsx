@@ -4,19 +4,24 @@ import CodeViewer from './CodeViewer.jsx'
 import RequestPanel from './RequestPanel.jsx'
 import ExplanationPanel from './ExplanationPanel.jsx'
 import ChangesPanel from './ChangesPanel.jsx'
-import ComprehensionPanel from './ComprehensionPanel.jsx'
 import ChecksPanel from './ChecksPanel.jsx'
 import HistoryDrawer from './HistoryDrawer.jsx'
 import TaskSetup from './TaskSetup.jsx'
 import { goalName, Collapsible } from './common.jsx'
 
 const STAGES = [
-  { id: 'request', n: 1, title: 'Ask for help' },
-  { id: 'explain', n: 2, title: 'AI explanation' },
-  { id: 'changes', n: 3, title: 'Suggested change' },
-  { id: 'comprehension', n: 4, title: 'Check your understanding' },
-  { id: 'checks', n: 5, title: 'Run checks' },
+  { id: 'request', title: 'Ask for help' },
+  { id: 'explain', title: 'Understand My Code' },
+  { id: 'changes', title: 'Fix My Code' },
+  { id: 'checks', title: 'Run checks' },
 ]
+
+/** Fix My Code opens directly when that was the goal chosen when the request was sent (with no
+ * Understand goal alongside it); otherwise Understand My Code opens first. */
+function initialStage(v) {
+  const goals = v.goal.goals
+  return goals.includes('fix') && !goals.includes('understand') ? 'changes' : 'explain'
+}
 
 export default function Workspace({ pid, idx, studyMode, onFinished }) {
   const [view, setView] = useState(null)
@@ -37,7 +42,7 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
       if (!v.scenario) return
       setActiveFile(v.file_order[0])
       if (v.request) {
-        setStage('explain')
+        setStage(initialStage(v))
         setActiveProposal(v.proposals[0]?.id)
       }
     }).catch((e) => setError(e.message))
@@ -48,6 +53,10 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
     const t = setTimeout(() => setToast(null), 4500)
     return () => clearTimeout(t)
   }, [toast])
+
+  useEffect(() => {
+    if (stage === 'changes' && view?.scenario && !view.goal.goals.includes('fix')) setStage('explain')
+  }, [stage, view])
 
   /** POST to a task endpoint; updates the view. Returns the raw response. */
   const call = useCallback(async (path, body, method = 'post') => {
@@ -78,19 +87,21 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
     setActiveProposal(id)
     goStage(s, { proposal: id })
     const p = view.proposals.find((x) => x.id === id)
-    if (p?.refs?.length) {
-      const [file, range] = p.refs[0].split(':')
+    const refs = s === 'changes' ? p?.refs : (p?.code_refs?.length ? p.code_refs : p?.refs)
+    if (refs?.length) {
+      const [file, range] = refs[0].split(':')
       const [a, b] = range.split('-').map(Number)
-      showRef({ file, start: a, end: b || a }, p.explanation_label)
+      showRef({ file, start: a, end: b || a }, s === 'changes' ? p.label : p.explanation_label)
     }
   }
 
+  const addFixGoal = async () => {
+    await call('/goal', { goals: [...new Set([...view.goal.goals, 'fix'])], text: view.goal.text })
+    setToast('Goal updated to include Fix My Code. Your explanation is kept.')
+    openProposal(view.proposals[0]?.id, 'changes')
+  }
+
   const finish = async () => {
-    if (view.comprehension && !view.comprehension.answered) {
-      setError('Please answer the comprehension questions before finishing this task.')
-      setStage('comprehension')
-      return
-    }
     if (!window.confirm("Finish this task and go to the questions about it? You won't be able to come back to this task.")) return
     try {
       const s = await api.post(`${base}/finish`)
@@ -120,14 +131,15 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
   }
 
   const sent = !!view.request
+  const hasFix = view.goal.goals.includes('fix')
   const lastRun = view.runs[view.runs.length - 1]
   const stageMeta = {
     request: sent ? 'sent' : 'start here',
     explain: sent ? (view.proposals.length ? 'ready' : (view.generation?.status === 'failed' ? 'generation failed' : 'not available')) : '',
     changes: sent ? (view.proposals.length ? (view.applied.length ? 'applied' : 'not applied') : 'not available') : '',
-    comprehension: sent ? (view.comprehension ? (view.comprehension.answered ? 'answered' : 'not answered yet') : 'not available') : '',
     checks: lastRun ? `${lastRun.results.filter((r) => r.status === 'pass').length}/${lastRun.results.length} passed` : 'not run yet',
   }
+  const visibleStages = STAGES.filter((s) => s.id !== 'changes' || !sent || hasFix)
 
   return (
     <div className="workspace">
@@ -150,10 +162,10 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
       {sent && <GoalBar view={view} call={call} setToast={setToast} goStage={goStage} />}
 
       <nav className="stepper">
-        {STAGES.map((s) => (
-          <button key={s.id} disabled={!sent && (s.id === 'explain' || s.id === 'changes' || s.id === 'comprehension')}
+        {visibleStages.map((s, i) => (
+          <button key={s.id} disabled={!sent && (s.id === 'explain' || s.id === 'changes')}
             className={`step ${stage === s.id ? 'active' : ''}`} onClick={() => goStage(s.id)}>
-            <span className="step-n">{s.n}</span>
+            <span className="step-n">{i + 1}</span>
             <span className="step-title">{s.title}</span>
             <span className="step-meta">{stageMeta[s.id]}</span>
           </button>
@@ -168,7 +180,8 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
           <CodeViewer files={view.files} fileOrder={view.file_order} activeFile={activeFile}
             setActiveFile={(f) => { setActiveFile(f); log('file_opened', { file: f }) }}
             docs={view.docs} focus={focus} modified={view.modified_lines} stateLabel={view.state_label}
-            onClearFocus={() => setFocus(null)} />
+            onClearFocus={() => setFocus(null)}
+            onEdit={(file, text) => call('/edit', { file, text })} />
         </div>
         <div className="split-right">
           {stage === 'request' && (
@@ -178,15 +191,12 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
           {stage === 'explain' && sent && (
             <ExplanationPanel view={view} call={call} showRef={showRef} log={log}
               active={activeProposal} setActive={(id) => openProposal(id, 'explain')}
-              toChange={(id) => openProposal(id, 'changes')} goStage={goStage} />
+              toChange={(id) => openProposal(id, 'changes')} addFixGoal={addFixGoal} goStage={goStage} />
           )}
-          {stage === 'changes' && sent && (
+          {stage === 'changes' && sent && hasFix && (
             <ChangesPanel view={view} call={call} showRef={showRef} log={log} setToast={setToast}
               active={activeProposal} setActive={setActiveProposal}
               toExplanation={(id) => openProposal(id, 'explain')} goStage={goStage} />
-          )}
-          {stage === 'comprehension' && sent && (
-            <ComprehensionPanel view={view} call={call} log={log} />
           )}
           {stage === 'checks' && (
             <ChecksPanel view={view} call={call} showRef={showRef} log={log} goStage={goStage} />
@@ -202,13 +212,15 @@ export default function Workspace({ pid, idx, studyMode, onFinished }) {
   )
 
   function openFirst(v) {
-    setStage('explain')
+    const s = initialStage(v)
+    setStage(s)
     const p = v.proposals[0]
-    if (p?.refs?.length) {
-      const [file, range] = p.refs[0].split(':')
+    const refs = s === 'changes' ? p?.refs : (p?.code_refs?.length ? p.code_refs : p?.refs)
+    if (refs?.length) {
+      const [file, range] = refs[0].split(':')
       const [a, b] = range.split('-').map(Number)
       setActiveFile(file)
-      setFocus({ file, start: a, end: b || a, label: p.explanation_label })
+      setFocus({ file, start: a, end: b || a, label: s === 'changes' ? p.label : p.explanation_label })
     }
   }
 }
@@ -279,7 +291,7 @@ function Assignment({ view, defaultOpen, openDoc }) {
       )}
       {sc.source === 'example' && (
         <p className="todo small"><b>What to do:</b> ask the AI for help, read its explanation, review the suggested
-          change and apply it, answer the questions under <b>Check your understanding</b>, then run the checks.</p>
+          change and apply it, then run the checks.</p>
       )}
       {SOURCE_NOTE[sc.assignment_source] && sc.assignment && <p className="muted small">{SOURCE_NOTE[sc.assignment_source]}</p>}
       {view.docs.length > 0 && (

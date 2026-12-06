@@ -95,8 +95,7 @@ The top-right corner shows **AI connected** if the key works, or **AI offline: s
 1. **Start**: read the consent text, check the consent and eligibility boxes, enter a participant label (e.g. `P07`),
    and click Start. The number in the label picks one of the six counterbalanced task orders
    (`(number - 1) % 6`, see `TASK_ORDERS` in `backend/app.py`); a label without a number gets a random order.
-2. **Background questionnaire**: a short set of questions about programming/Python/AI-tool experience.
-3. **Tasks** (3 by default). Each task starts with a setup page (with `STUDY_MODE=1`, uploading is disabled and the
+2. **Tasks** (3 by default). Each task starts with a setup page (with `STUDY_MODE=1`, uploading is disabled and the
    task goes straight to the fixed example):
    - **Upload your files** (drag and drop, or click):
      - `.py` files are your code. Files named `test_*.py` or `*_test.py` are treated as tests.
@@ -117,19 +116,19 @@ The top-right corner shows **AI connected** if the key works, or **AI offline: s
    | Explanation and suggested change | (always generated) | The AI writes one explanation of the root cause and one change that fixes it, after you describe the problem |
 
    Then work through the steps:
-   1. *Ask for help*: choose a goal (understand the code, fix it, or both), describe the problem, and choose what the AI can see.
-   2. *AI explanation*: one explanation (what the relevant code does, and why the code fails). Click code references
-      to highlight them, and ask follow-up questions.
-   3. *Suggested change*: one change with one **Apply** button (shown for every goal). You can also try it on the
-      checks without applying it, reject it, or undo it.
-   4. *Check your understanding*: the protocol's R5 question (with the AI explanation quoted under the question) and
-      two R6 questions (with the AI explanation and suggested fix quoted above them). Options keep the protocol's
-      A-D order. Required before finishing a built-in task.
-   5. *Run checks*: test the current code, add your own checks, or open **Still stuck?** for more help.
+   1. *Ask for help*: choose one goal to start — **Understand My Code** or **Fix My Code** — describe the problem,
+      and choose what the AI can see.
+   2. *Understand My Code*: only the AI's explanation of what the relevant code does and how the parts work
+      together. Click code references to highlight them, and ask follow-up questions. If you find a problem here,
+      click **Add "Fix My Code"** to pull in the Fix section without losing this explanation.
+   3. *Fix My Code* (shown once that goal is chosen, from the start or added later): **1. Likely issue**, **2.
+      Suggested fix**, **3. Why it works**, and **4. Apply** — with one **Apply** button, plus trying the change on
+      the checks without applying it, rejecting it, or undoing it.
+   4. *Run checks*: test the current code, add your own checks, or open **Still stuck?** for more help.
 
    Uploaded materials appear as 📄 tabs next to the code files. Click **I'm done with this task** to answer a short
    questionnaire about the task.
-4. **Final questionnaire**, then a thank-you screen.
+3. **Final questionnaire**, then a thank-you screen.
 
 To start over with a new participant, click **New participant** in the top-right corner. Refreshing the page resumes
 the current participant.
@@ -143,11 +142,11 @@ The backend also has endpoints for researchers:
 
 - http://localhost:8000/api/admin/sessions lists all participants and how far they got.
 - http://localhost:8000/api/admin/sessions/<participant-id> gives a per-task summary and the raw session. For each
-  task, the summary shows whether the participant applied or rejected the suggested change, the comprehension
-  answers (A-D) and correctness, final pass/fail, and time on task.
+  task, the summary shows whether the participant applied or rejected the suggested change, final pass/fail, and
+  time on task.
 - http://localhost:8000/api/admin/export.csv downloads a CSV with one row per participant per completed task, using
-  the same column names for every evaluator (participant label, task order, background, goal, R2/R5/R6 answers as
-  A-D letters with 0/1 scores, whether the fix was applied, task duration, completion status)
+  the same column names for every evaluator (participant label, task order, goal, R2 alignment/satisfaction
+  ratings, whether the fix was applied, task duration, completion status)
   — this is the file to share for the Individual report's raw data and to merge for the Group analysis.
 
 To clear all test data, stop the backend and delete `backend/data/`.

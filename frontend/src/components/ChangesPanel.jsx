@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RichText, timeAgo } from './common.jsx'
+import { RichText, parseRef, RefChip, timeAgo } from './common.jsx'
 import DiffView from './DiffView.jsx'
 import AskBox from './AskBox.jsx'
 import NoProposals from './NoProposals.jsx'
@@ -31,14 +31,13 @@ export default function ChangesPanel({ view, call, showRef, log, setToast, toExp
   return (
     <div className="panel">
       <div className="panel-intro">
-        The AI suggests one change to fix the problem. <b>It takes effect only when you apply it</b>, and you can
-        undo it afterwards.
-        {!view.goal.goals.includes('fix') && <> Your goal is <b>Understand the code</b>; the change is shown so
-          you can see how the fix relates to the explanation. Applying it is up to you.</>}
+        The AI's likely issue and suggested fix for the problem. <b>The fix takes effect only when you apply it</b>,
+        and you can undo it afterwards.{' '}
+        <button className="btn-link small" onClick={() => toExplanation(p.id)}>See the full explanation →</button>
       </div>
 
       <ChangeCard key={p.id} p={p} view={view} call={call} showRef={showRef} setToast={setToast}
-        toExplanation={toExplanation} goStage={goStage} />
+        goStage={goStage} />
 
       <InEffect view={view} call={call} setToast={setToast} />
       <div className="history-box">
@@ -54,7 +53,7 @@ export default function ChangesPanel({ view, call, showRef, log, setToast, toExp
   )
 }
 
-function ChangeCard({ p, view, call, showRef, setToast, toExplanation, goStage }) {
+function ChangeCard({ p, view, call, showRef, setToast, goStage }) {
   const pending = p.change.hunks.some((h) => h.status === 'pending')
   const applied = p.change.hunks.every((h) => h.status === 'applied')
   const [rejecting, setRejecting] = useState(false)
@@ -98,17 +97,28 @@ function ChangeCard({ p, view, call, showRef, setToast, toExplanation, goStage }
   return (
     <div className="change-card">
       <div className="change-head">
-        <h3>{p.label} <span className="muted">· {files}</span></h3>
+        <h3>Fix My Code <span className="muted">· {files}</span></h3>
         <span className={`pill ${st.cls}`}>{st.text}</span>
       </div>
 
-      <div className="linked-explanation">
-        <div className="small"><b>Where it goes wrong</b> (from the AI explanation)
-          <button className="btn-link small" onClick={() => toExplanation(p.id)}>open explanation</button></div>
-        <RichText text={p.why_fails} onRef={show} />
+      <h4>1 · Likely issue</h4>
+      <div className="refers">
+        <span className="refers-label">Refers to:</span>
+        {p.refs.map((ref) => <RefChip key={ref} r={parseRef(ref)} onRef={show} />)}
+      </div>
+      <RichText text={p.why_fails} onRef={show} />
+      <div className="behavior-grid">
+        <div className="behavior current">
+          <div className="behavior-label">What the code does now</div>
+          <RichText text={p.current_behavior} onRef={show} />
+        </div>
+        <div className="behavior correct">
+          <div className="behavior-label">What correct code should do</div>
+          <RichText text={p.correct_behavior} onRef={show} />
+        </div>
       </div>
 
-      <h4>The change</h4>
+      <h4>2 · Suggested fix</h4>
       {p.change.hunks.map((h) => (
         <div key={h.id} className={`hunk hunk-${h.status}`}>
           <div className="hunk-head">
@@ -118,16 +128,18 @@ function ChangeCard({ p, view, call, showRef, setToast, toExplanation, goStage }
               {h.status === 'applied' ? 'in effect' : h.status === 'conflict' ? 'conflicts with current code' : 'not applied'}
             </span>
           </div>
-          <DiffView rows={h.rows} onLine={(row) => row.b && showRef({ file: h.file, start: row.b, end: row.b }, p.label)} />
+          <DiffView rows={h.rows} onLine={(row) => row.b && showRef({ file: h.file, start: row.b, end: row.b }, 'Suggested fix')} />
         </div>
       ))}
 
+      <h4>3 · Why it works</h4>
       <dl className="kv">
         <dt>Why this change</dt><dd><RichText text={p.change.why} onRef={show} /></dd>
         <dt>AI's claimed effect</dt><dd><RichText text={p.change.claimed_effect} onRef={show} />
           <div className="muted small">This is the AI's claim. Check it against the code and the failing check.</div></dd>
       </dl>
 
+      <h4>4 · Apply</h4>
       <div className="change-actions">
         {pending && (
           <>

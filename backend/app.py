@@ -44,25 +44,10 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("app")
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data" / "sessions"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-TASKS_PER_PARTICIPANT = max(1, int(os.getenv("TASKS_PER_PARTICIPANT", "3")))
-# During a formal study run, disable "upload your own code" so every participant sees the same
-# fixed, difficulty-matched scenarios (see scenarios.py). Demo use can leave this off.
+TASKS_PER_PARTICIPANT = 1  # a single built-in scenario (see scenarios.py)
+# Disables "upload your own code" so every participant sees the same fixed scenario.
 STUDY_MODE = os.getenv("STUDY_MODE", "0").lower() in ("1", "true", "yes")
 REF_RE = re.compile(r"^[\w.\-]+\.py:\d+(-\d+)?$")
-
-# Counterbalanced task orders (all 6 orders of the 3 protocol tasks). The first three rows form a
-# Latin square, and so do the last three, so every 3 consecutive participants see each task once in
-# each position, and every 6 consecutive participants cover all orders. A participant label with a
-# number (P01, P2, 17, ...) selects row (number - 1) % 6; a label without a number gets a random row.
-TASK_ORDERS = [
-    ["first_index", "moving_averages", "longest_streak"],
-    ["moving_averages", "longest_streak", "first_index"],
-    ["longest_streak", "first_index", "moving_averages"],
-    ["first_index", "longest_streak", "moving_averages"],
-    ["longest_streak", "moving_averages", "first_index"],
-    ["moving_averages", "first_index", "longest_streak"],
-]
-assert all(sorted(o) == sorted(SCENARIOS) for o in TASK_ORDERS), "TASK_ORDERS must list every scenario"
 
 app = FastAPI(title="AI Programming Assistant Study Demo")
 app.add_middleware(
@@ -172,6 +157,7 @@ def replay(task, exclude=None) -> dict:
     files = dict(scen(task)["files"])
     for pid_, hid in applied_keys(task, exclude):
         files = apply_hunk(files, hunk(task, pid_, hid))
+    files.update(task.get("manual_edits") or {})
     return files
 
 
@@ -230,29 +216,12 @@ def materials_text(materials, limit=20000) -> str:
     return "\n\n".join(f"MATERIAL {m['name']}:\n{m['text'][:limit]}" for m in materials)
 
 
-def build_comprehension(sc: dict) -> Optional[dict]:
-    """R5 (code localization) and R6 (root cause / fix rationale) questions from the study protocol,
-    scored 0/1 against the protocol's answer key. Options keep the protocol's A-D order and ids.
-    The explanation texts shown with the questions are taken from the task's single proposal, so the
-    questions quote exactly what the AI panel shows. Only built-in tasks have questions."""
-    questions = sc.get("questions")
-    proposals = sc.get("proposals") or []
-    if not questions or not proposals:
-        return None
-    p = proposals[0]
-    comp = copy.deepcopy(questions)
-    comp.update(proposal_id=p["id"], r5_explanation=p.get("code_explanation"),
-                r6_explanation=p["why_fails"], r6_fix=p["change"]["why"])
-    return comp
-
-
 def scenario_from_example(example_id: str) -> dict:
     sc = copy.deepcopy(SCENARIOS[example_id])
     for c in sc["checks"]:
         c.update(kind="call", module=sc["module"], function=sc["function"], author="Course staff")
     sc.update(source="example", materials=[], assignment_source="example", checks_source="course",
               test_files=[], functions=uploads.functions(sc["files"]))
-    sc["comprehension"] = build_comprehension(sc)
     return sc
 
 
@@ -285,7 +254,7 @@ def scenario_from_upload(files_in: list, entry: Optional[str]) -> dict:
         "assignment": "", "assignment_source": "materials" if materials else "none",
         "checks": checks, "checks_source": "tests" if checks else "none",
         "knowledge": "", "rules": "", "problem_hint": "the result is not what I expected",
-        "proposals": None, "comprehension": None, "explain_again": None, "new_approach": None,
+        "proposals": None, "explain_again": None, "new_approach": None,
     }
     need_assignment = not materials
     need_checks = not checks and bool(funcs)
@@ -450,25 +419,6 @@ def modified_lines(task, files):
     return out
 
 
-COMPREHENSION_KEYS = ("localization", "root_cause", "fix_rationale")
-
-
-def comprehension_view(task):
-    """Omits `correct` (researcher-only), same as proposal_view omits `kind`."""
-    comp = scen(task)["comprehension"]
-    answer = task["comprehension"]
-    return {
-        "questions": {k: {"prompt": comp[k]["prompt"], "code_options": bool(comp[k].get("code_options")),
-                          "options": [{"id": o["id"], "text": o["text"]} for o in comp[k]["options"]]}
-                     for k in COMPREHENSION_KEYS},
-        "r5_explanation": comp.get("r5_explanation"),
-        "r6_explanation": comp.get("r6_explanation"),
-        "r6_fix": comp.get("r6_fix"),
-        "answered": answer is not None,
-        "answers": (answer or {}).get("answers"),
-    }
-
-
 def task_view(s, idx):
     task = s["tasks"][idx]
     base = {"index": idx, "total": len(s["tasks"]), "ai_enabled": ai.ENABLED,
@@ -500,7 +450,6 @@ def task_view(s, idx):
         "generation": task.get("generation"),
         "proposals": [proposal_view(task, proposal(task, pid_)) for pid_ in task["proposal_order"]]
         if task["request"] else [],
-        "comprehension": comprehension_view(task) if task["request"] and sc.get("comprehension") else None,
         "applied": [
             {"app_id": a["app_id"], "proposal_id": a["proposal_id"], "label": label_of(task, a["proposal_id"]),
              "at": a["at"], "hunks": [{"id": h, "label": hunk(task, a["proposal_id"], h)["label"]} for h in a["hunk_ids"]]}
@@ -555,6 +504,11 @@ class ContextIn(BaseModel):
     materials: List[str]
 
 
+class EditIn(BaseModel):
+    file: str
+    text: str
+
+
 class ApplyIn(BaseModel):
     proposal_id: str
     hunk_ids: Optional[List[str]] = None  # None = the whole change (the only option in the UI)
@@ -575,10 +529,6 @@ class DecisionIn(BaseModel):
 class SimulateIn(BaseModel):
     proposal_id: str
     hunk_ids: List[str]
-
-
-class ComprehensionIn(BaseModel):
-    answers: Dict[str, str]  # {"localization": "C", "root_cause": "B", "fix_rationale": "C"}
 
 
 class CheckIn(BaseModel):
@@ -634,41 +584,29 @@ def empty_task():
         "goal": {"goals": [], "text": ""}, "goal_history": [], "request": None, "generation": None,
         "context_materials": [], "applied": [], "history": [], "decisions": {},
         "custom_checks": [], "runs": [], "conversation": [], "latest_output": None,
-        "office_hours": None, "work_done": False, "posttask": None, "comprehension": None,
+        "office_hours": None, "work_done": False, "posttask": None, "manual_edits": {},
     }
-
-
-def task_order_for(label: str) -> tuple:
-    """(order_index, order_source) for a participant label; see TASK_ORDERS."""
-    m = re.search(r"\d+", label)
-    if m and int(m.group()) > 0:
-        return (int(m.group()) - 1) % len(TASK_ORDERS), "label"
-    return random.randrange(len(TASK_ORDERS)), "random"
 
 
 @app.post("/api/sessions")
 def create_session(body: NewSessionIn):
     pid = uuid.uuid4().hex[:10]
     label = body.participant_label.strip()
-    order_index, order_source = task_order_for(label)
-    examples = list(TASK_ORDERS[order_index])
+    examples = list(SCENARIOS)
     s = {
         "pid": pid, "label": label, "created_at": now(),
         "ai_enabled": ai.ENABLED, "ai_model": ai.MODEL if ai.ENABLED else None,
-        "example_order": examples, "task_order": list(examples), "order_index": order_index + 1,
-        "order_source": order_source, "tasks": [empty_task() for _ in range(TASKS_PER_PARTICIPANT)],
-        "background": None, "final": None, "events": [],
+        "example_order": examples, "task_order": list(examples),
+        "tasks": [empty_task() for _ in range(TASKS_PER_PARTICIPANT)],
+        "final": None, "events": [],
     }
-    log_event(s, None, "session_created", {"example_order": examples, "order_index": order_index + 1,
-                                           "order_source": order_source})
+    log_event(s, None, "session_created", {"example_order": examples})
     with _lock:
         save(s)
     return session_summary(s)
 
 
 def next_phase(s):
-    if s.get("background") is None:
-        return {"phase": "background"}
     for i, t in enumerate(s["tasks"]):
         if t["posttask"] is None:
             return {"phase": "posttask" if t["work_done"] else "task", "task": i}
@@ -686,16 +624,6 @@ def session_summary(s):
 @app.get("/api/sessions/{pid}")
 def get_session(pid: str):
     return session_summary(load(pid))
-
-
-@app.post("/api/sessions/{pid}/background")
-def post_background(pid: str, body: Answers):
-    with _lock:
-        s = load(pid)
-        s["background"] = {"at": now(), "answers": body.answers}
-        log_event(s, None, "background_submitted")
-        save(s)
-    return session_summary(s)
 
 
 @app.post("/api/sessions/{pid}/final")
@@ -829,7 +757,6 @@ def generate_proposals(pid, idx):
             except Conflict:
                 p["verified"] = None
         sc["proposals"] = proposals
-        sc["comprehension"] = build_comprehension(sc)
         sc["explain_again"] = data.get("explain_again")
         sc["new_approach"] = data.get("new_approach")
         order = [p["id"] for p in proposals]
@@ -921,6 +848,21 @@ def post_context(pid: str, idx: int, body: ContextIn):
         return task_view(s, idx)
 
 
+@app.post("/api/sessions/{pid}/tasks/{idx}/edit")
+def post_edit(pid: str, idx: int, body: EditIn):
+    """Manual, direct edits to a file's text (the IDE-like code pane), on top of any applied AI change."""
+    with _lock:
+        s = load(pid)
+        task = get_task(s, idx)
+        sc = scen(task)
+        if body.file not in sc["files"]:
+            raise HTTPException(400, "Unknown file")
+        task["manual_edits"][body.file] = body.text
+        log_event(s, idx, "code_edited", {"file": body.file})
+        save(s)
+        return task_view(s, idx)
+
+
 @app.post("/api/sessions/{pid}/tasks/{idx}/apply")
 def post_apply(pid: str, idx: int, body: ApplyIn):
     with _lock:
@@ -991,30 +933,6 @@ def post_decision(pid: str, idx: int, body: DecisionIn):
         else:
             raise HTTPException(400, "Unknown decision")
         log_event(s, idx, "decision", {"proposal": p["id"], "kind": p["kind"], **body.model_dump()})
-        save(s)
-        return task_view(s, idx)
-
-
-@app.post("/api/sessions/{pid}/tasks/{idx}/comprehension")
-def post_comprehension(pid: str, idx: int, body: ComprehensionIn):
-    with _lock:
-        s = load(pid)
-        task = get_task(s, idx)
-        comp = scen(task).get("comprehension")
-        if not comp:
-            raise HTTPException(400, "No comprehension questions are available for this task")
-        if task["comprehension"] is not None:
-            raise HTTPException(400, "The comprehension questions for this task were already answered")
-        missing = [k for k in COMPREHENSION_KEYS if k not in body.answers]
-        if missing:
-            raise HTTPException(400, f"Missing answers for: {', '.join(missing)}")
-        for k in COMPREHENSION_KEYS:
-            if body.answers[k] not in {o["id"] for o in comp[k]["options"]}:
-                raise HTTPException(400, f"Unknown option for {k}")
-        correct = {k: int(body.answers[k] == comp[k]["correct"]) for k in COMPREHENSION_KEYS}
-        task["comprehension"] = {"at": now(), "answers": dict(body.answers), "correct": correct}
-        add_history(task, "comprehension", "Answered the comprehension questions")
-        log_event(s, idx, "comprehension_submitted", {"answers": body.answers, "correct": correct})
         save(s)
         return task_view(s, idx)
 
@@ -1225,8 +1143,6 @@ def post_finish(pid: str, idx: int):
         s = load(pid)
         task = get_task(s, idx)
         sc = scen(task)
-        if sc.get("comprehension") and task["comprehension"] is None:
-            raise HTTPException(400, "Answer the comprehension questions before finishing this task")
         res = runner.run_checks(replay(task), all_checks(task))
         task["work_done"] = True
         task["finished_at"] = now()
@@ -1274,10 +1190,7 @@ def outcome_summary(s):
                      "checks_source": sc["checks_source"], "final_state": t.get("final_state"),
                      "duration_s": (t["finished_at"] - t["started_at"]) if t["finished_at"] and t["started_at"] else None,
                      "goal_changes": sum(1 for g in t["goal_history"] if g["source"] == "edit"),
-                     "runs": len(t["runs"]), "asks": len(t["conversation"]), "proposals": props,
-                     # R5/R6 scored comprehension questions (0/1 per question); None if not answered.
-                     "comprehension": {"answers": t["comprehension"]["answers"],
-                                       "correct": t["comprehension"]["correct"]} if t.get("comprehension") else None})
+                     "runs": len(t["runs"]), "asks": len(t["conversation"]), "proposals": props})
     return rows
 
 
@@ -1302,42 +1215,27 @@ def admin_session(pid: str):
 CSV_COLUMNS = [
     "participant_id", "participant_label", "task_order_group", "task_order",
     "task_position", "task_id", "task_source",
-    "programming_proficiency", "python_experience", "python_frequency",
-    "ai_usage_frequency", "ai_tools_used",
     "goal_selected", "goal_changes",
     "goal_alignment_rating", "overall_satisfaction_rating",
-    "r5_answer_id", "r5_correct",
-    "r6_cause_answer_id", "r6_cause_correct",
-    "r6_rationale_answer_id", "r6_rationale_correct",
     "change_applied", "task_duration_seconds", "completion_status",
 ]
 
 
 def csv_rows(s, summary):
     """One row per participant per *set-up* task, in the column order of CSV_COLUMNS."""
-    bg = (s.get("background") or {}).get("answers") or {}
     rows = []
     for i, (t, row) in enumerate(zip(s["tasks"], summary)):
         sc = t.get("scenario")
         if not sc:
             continue
         posttask = (t.get("posttask") or {}).get("answers") or {}
-        comp = t.get("comprehension") or {}
-        answers, correct = comp.get("answers") or {}, comp.get("correct") or {}
         rows.append({
             "participant_id": s["pid"], "participant_label": s.get("label", ""),
             "task_order_group": s.get("order_index", ""), "task_order": "|".join(s.get("task_order") or []),
             "task_position": i + 1, "task_id": sc["id"], "task_source": sc["source"],
-            "programming_proficiency": bg.get("proficiency", ""), "python_experience": bg.get("python_experience", ""),
-            "python_frequency": bg.get("python_frequency", ""), "ai_usage_frequency": bg.get("ai_usage_frequency", ""),
-            "ai_tools_used": ";".join(bg.get("ai_tools_used") or []),
             "goal_selected": "+".join(t["goal"]["goals"]), "goal_changes": row["goal_changes"],
             "goal_alignment_rating": posttask.get("r2_goal_alignment", ""),
             "overall_satisfaction_rating": posttask.get("overall_satisfaction", ""),
-            "r5_answer_id": answers.get("localization", ""), "r5_correct": correct.get("localization", ""),
-            "r6_cause_answer_id": answers.get("root_cause", ""), "r6_cause_correct": correct.get("root_cause", ""),
-            "r6_rationale_answer_id": answers.get("fix_rationale", ""),
-            "r6_rationale_correct": correct.get("fix_rationale", ""),
             "change_applied": int(bool(t["applied"])),
             "task_duration_seconds": round(row["duration_s"], 1) if row["duration_s"] is not None else "",
             "completion_status": "completed" if t.get("work_done") else "not_completed",

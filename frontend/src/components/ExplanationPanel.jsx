@@ -7,9 +7,10 @@ export default function ExplanationPanel(props) {
   return props.view.proposals.length ? <Explanation {...props} /> : <NoProposals {...props} />
 }
 
-/** The task's single AI explanation: what the relevant code does, then why the code fails. */
-function Explanation({ view, call, showRef, log, toChange }) {
+/** Understand My Code: only what the relevant code does and how the parts work together. */
+function Explanation({ view, call, showRef, log, toChange, addFixGoal }) {
   const p = view.proposals[0]
+  const hasFix = view.goal.goals.includes('fix')
 
   useEffect(() => {
     log('explanation_viewed', { proposal: p.id })
@@ -28,7 +29,6 @@ function Explanation({ view, call, showRef, log, toChange }) {
 
         {p.code_explanation && (
           <>
-            <h4>What this code does</h4>
             {p.code_refs?.length > 0 && (
               <div className="refers">
                 <span className="refers-label">Refers to:</span>
@@ -39,32 +39,18 @@ function Explanation({ view, call, showRef, log, toChange }) {
           </>
         )}
 
-        <h4>Why the current code fails</h4>
-        <div className="refers">
-          <span className="refers-label">Refers to:</span>
-          {p.refs.map((ref) => <RefChip key={ref} r={parseRef(ref)} onRef={show} />)}
-        </div>
-        <RichText text={p.why_fails} onRef={show} />
-
-        <div className="behavior-grid">
-          <div className="behavior current">
-            <div className="behavior-label">What the code does now</div>
-            <RichText text={p.current_behavior} onRef={show} />
-          </div>
-          <div className="behavior correct">
-            <div className="behavior-label">What correct code should do</div>
-            <RichText text={p.correct_behavior} onRef={show} />
-          </div>
-        </div>
-
         <div className="explanation-actions">
-          <button className="btn btn-preview" onClick={() => toChange(p.id)}>Review the suggested change →</button>
+          {hasFix ? (
+            <button className="btn btn-preview" onClick={() => toChange(p.id)}>Go to Fix My Code →</button>
+          ) : (
+            <button className="btn btn-secondary" onClick={addFixGoal}>Found a problem? Add "Fix My Code" →</button>
+          )}
         </div>
       </div>
 
       <AskBox view={view} call={call} proposalId={p.id} showRef={showRef}
         title="Ask about this explanation"
-        placeholder={`e.g. Why would ${p.refs[0]} cause this?`} />
+        placeholder={p.code_refs?.[0] ? `e.g. Why does ${p.code_refs[0]} run before the rest?` : 'Ask a follow-up question…'} />
     </div>
   )
 }
