@@ -77,7 +77,7 @@ export default function App() {
         {session && <Progress session={session} />}
         <div className="topbar-right">
           <span className={`pill ${config.ai_enabled ? 'pill-ok' : 'pill-warn'}`}
-            title={config.ai_enabled ? `Model: ${config.model}` : 'Set ANTHROPIC_API_KEY in .env to enable live AI answers'}>
+            title={config.ai_enabled ? `Model: ${config.model}` : 'Set OPENROUTER_API_KEY in .env to enable live AI answers'}>
             {config.ai_enabled ? 'AI connected' : 'AI offline: scripted answers'}
           </span>
           {session && <span className="muted small">ID {session.pid}</span>}

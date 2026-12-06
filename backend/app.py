@@ -220,8 +220,10 @@ def scenario_from_example(example_id: str) -> dict:
     sc = copy.deepcopy(SCENARIOS[example_id])
     for c in sc["checks"]:
         c.update(kind="call", module=sc["module"], function=sc["function"], author="Course staff")
+    scripted = {"proposals": sc["proposals"], "explain_again": sc["explain_again"], "new_approach": sc["new_approach"]}
     sc.update(source="example", materials=[], assignment_source="example", checks_source="course",
-              test_files=[], functions=uploads.functions(sc["files"]))
+              test_files=[], functions=uploads.functions(sc["files"]),
+              proposals=None, explain_again=None, new_approach=None, scripted=scripted)
     return sc
 
 
@@ -688,9 +690,6 @@ def post_setup(pid: str, idx: int, body: SetupIn):
         task = get_task(s, idx)
         if body.mode == "example":
             s["example_order"].remove(sc["id"])
-            order = [p["id"] for p in sc["proposals"]]
-            random.shuffle(order)
-            task["proposal_order"] = order
         task["scenario"] = sc
         task["started_at"] = now()
         log_event(s, idx, "task_setup", {
@@ -704,15 +703,45 @@ def post_setup(pid: str, idx: int, body: SetupIn):
 VALID_GOALS = {"understand", "fix"}
 
 
+def use_scripted_proposals(s, idx, task, sc, reason=None):
+    """Fall back to the scenario's hand-written explanation + fix (built-in examples only)."""
+    scripted = sc.get("scripted")
+    if not scripted or not scripted.get("proposals"):
+        return False
+    files = replay(task)
+    proposals = copy.deepcopy(scripted["proposals"])
+    for p in proposals:
+        try:
+            after = apply_all(files, p)
+            p["verified"] = {"passes_before": count_pass(files, sc["checks"]),
+                             "passes_after": count_pass(after, sc["checks"]), "total": len(sc["checks"])}
+        except Conflict:
+            p["verified"] = None
+    sc["proposals"] = proposals
+    sc["explain_again"] = scripted.get("explain_again")
+    sc["new_approach"] = scripted.get("new_approach")
+    order = [p["id"] for p in proposals]
+    random.shuffle(order)
+    task["proposal_order"] = order
+    task["generation"] = {"status": "done"}
+    log_event(s, idx, "proposals_scripted_fallback", {"reason": reason, "order": order})
+    save(s)
+    return True
+
+
 def generate_proposals(pid, idx):
-    """Ask the AI for explanations + changes for uploaded code. Runs outside the lock."""
+    """Ask the AI for explanations + changes. Runs outside the lock. Falls back to the
+    scenario's scripted explanation/fix (built-in examples only) if the AI is unavailable
+    or fails to produce a usable proposal."""
     with _lock:
         s = load(pid)
         task = get_task(s, idx)
         sc = scen(task)
-        if sc["source"] != "upload" or sc.get("proposals"):
+        if sc.get("proposals"):
             return
         if not ai.ENABLED:
+            if use_scripted_proposals(s, idx, task, sc, reason="ai_disabled"):
+                return
             task["generation"] = {"status": "unavailable",
                                   "message": "The AI is not connected, so explanations and proposed changes can't be "
                                              "generated for uploaded code. You can still view the code, run the "
@@ -744,6 +773,8 @@ def generate_proposals(pid, idx):
         task = get_task(s, idx)
         sc = scen(task)
         if not proposals:
+            if use_scripted_proposals(s, idx, task, sc, reason=err or "generation_failed"):
+                return
             task["generation"] = {"status": "failed", "message": err or "Generation failed."}
             log_event(s, idx, "generation_failed", {"error": err})
             save(s)

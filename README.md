@@ -6,7 +6,7 @@ and answer a short questionnaire about the task. A final questionnaire ends the 
 
 - **Frontend**: React + Vite (JavaScript), in `frontend/`
 - **Backend**: Python + FastAPI, in `backend/`
-- **AI**: Claude via the Anthropic API (optional, see below)
+- **AI**: an OpenRouter model (optional, see below)
 
 ## Requirements
 
@@ -27,10 +27,10 @@ From the project root:
 cp .env.example .env
 ```
 
-Open `.env` and set your API key:
+Open `.env` and set your API key (get a free one at https://openrouter.ai/keys):
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
+OPENROUTER_API_KEY=sk-or-...
 ```
 
 You can leave the key empty. Here's what still works without it:
@@ -155,9 +155,9 @@ To clear all test data, stop the backend and delete `backend/data/`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | (empty) | Claude API key. See the table above for what works without it. |
-| `AI_MODEL` | `claude-opus-5-5` | Claude model used for everything |
-| `AI_EFFORT` | `low` | Effort for chat answers (`low` / `medium` / `high` / `xhigh` / `max`). Higher is more thorough but slower. |
+| `OPENROUTER_API_KEY` | (empty) | OpenRouter API key. See the table above for what works without it. |
+| `AI_MODEL` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | OpenRouter model id used for everything. Free OpenRouter models are rate-limited (~20 req/min, ~50/day per account) and their lineup changes over time — see https://openrouter.ai/models?max_price=0 |
+| `AI_EFFORT` | `low` | Reasoning-effort hint for chat answers (`low` / `medium` / `high`). Dropped automatically if the model doesn't support it. |
 | `AI_GEN_EFFORT` | `medium` | Effort for generating task content from uploads |
 | `AI_MAX_TOKENS` | `4000` | Max length of one chat answer |
 | `AI_DISABLED` | `0` | `1` forces scripted answers even if a key is set |
@@ -176,7 +176,7 @@ demo/
 ├── backend/
 │   ├── app.py            # API routes, task setup, session and code-state logic
 │   ├── uploads.py        # sorts uploaded files into code / tests / materials, reads PDFs
-│   ├── ai.py             # Claude prompts and API calls, with scripted fallback
+│   ├── ai.py             # OpenRouter prompts and API calls, with scripted fallback
 │   ├── scenarios.py      # built-in example tasks
 │   ├── questionnaires.py # post-task and final questionnaires
 │   ├── runner.py         # runs participant code, checks, and test functions in a subprocess

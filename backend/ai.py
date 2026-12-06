@@ -1,22 +1,28 @@
-"""Claude wrapper for follow-up questions and the "Still stuck?" options.
+"""OpenRouter-backed tutor model for follow-up questions and the "Still stuck?" options.
 
-If ANTHROPIC_API_KEY is not set (or a call fails), callers get a scripted
+If OPENROUTER_API_KEY is not set (or a call fails), callers get a scripted
 fallback answer instead, so the demo still runs end to end without a key.
 """
 
+import json
 import logging
 import os
 
-import anthropic
+import openai
 
 log = logging.getLogger("ai")
 
-MODEL = os.getenv("AI_MODEL", "claude-opus-5-5")
-EFFORT = os.getenv("AI_EFFORT", "low")  # low | medium | high | xhigh | max
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+MODEL = os.getenv("AI_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")
+EFFORT = os.getenv("AI_EFFORT", "low")  # low | medium | high -- a reasoning-effort hint; dropped if the model rejects it
 MAX_TOKENS = int(os.getenv("AI_MAX_TOKENS", "4000"))
-ENABLED = bool(os.getenv("ANTHROPIC_API_KEY")) and os.getenv("AI_DISABLED", "").lower() not in ("1", "true", "yes")
+ENABLED = bool(os.getenv("OPENROUTER_API_KEY")) and os.getenv("AI_DISABLED", "").lower() not in ("1", "true", "yes")
 
-_client = anthropic.Anthropic() if ENABLED else None
+_client = openai.OpenAI(
+    base_url=OPENROUTER_BASE_URL,
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    default_headers={"HTTP-Referer": "http://localhost", "X-Title": "AI Programming Assistant Study Demo"},
+) if ENABLED else None
 
 SYSTEM_PROMPT = """You are a programming tutor embedded in a learning tool for university students in an introductory programming course.
 
@@ -47,11 +53,23 @@ MODE_INSTRUCTIONS = {
 }
 
 
+def _complete(messages, max_tokens, effort=None, **extra):
+    """Chat completion with a best-effort reasoning-effort hint. Not every model/provider on
+    OpenRouter accepts the `reasoning` field, so a rejection is retried once without it."""
+    kwargs = dict(model=MODEL, max_tokens=max_tokens, messages=messages, **extra)
+    if effort:
+        try:
+            return _client.chat.completions.create(extra_body={"reasoning": {"effort": effort}}, **kwargs)
+        except openai.BadRequestError:
+            log.info("Model rejected the reasoning-effort hint; retrying without it")
+    return _client.chat.completions.create(**kwargs)
+
+
 def ask(mode: str, context: str, question: str, history: list) -> str:
-    """Call Claude. Raises on failure; caller decides on fallback."""
+    """Call the model. Raises on failure; caller decides on fallback."""
     if not ENABLED:
         raise RuntimeError("AI disabled")
-    messages = []
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for turn in history[-6:]:
         messages.append({"role": "user", "content": turn["question"] or "(no question text)"})
         messages.append({"role": "assistant", "content": turn["answer"]})
@@ -59,18 +77,11 @@ def ask(mode: str, context: str, question: str, history: list) -> str:
         "role": "user",
         "content": f"{context}\n\nTASK: {MODE_INSTRUCTIONS[mode]}\n\nSTUDENT: {question or '(no extra text)'}",
     })
-    response = _client.beta.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT,
-        messages=messages,
-        output_config={"effort": EFFORT},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    if response.stop_reason == "refusal":
+    response = _complete(messages, MAX_TOKENS, effort=EFFORT)
+    choice = response.choices[0]
+    if choice.finish_reason == "content_filter":
         raise RuntimeError("Model declined to answer")
-    text = "".join(b.text for b in response.content if b.type == "text").strip()
+    text = (choice.message.content or "").strip()
     if not text:
         raise RuntimeError("Empty response")
     return text
@@ -154,40 +165,61 @@ Also return:
 {context}"""
 
 
+def _extract_json(text: str) -> dict:
+    """Best-effort JSON extraction: without constrained decoding, the model may wrap the
+    object in prose or markdown code fences. Finds the first balanced {...} block."""
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("No JSON object found in the response")
+    depth = 0
+    for i, ch in enumerate(text[start:], start):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return json.loads(text[start:i + 1])
+    raise ValueError("Unterminated JSON object in the response")
+
+
 def ask_json(prompt: str, schema: dict, max_tokens: int = 16000) -> dict:
     if not ENABLED:
         raise RuntimeError("AI disabled")
-    import json
-    with _client.beta.messages.stream(
-        model=MODEL,
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}],
-        output_config={"effort": GEN_EFFORT, "format": {"type": "json_schema", "schema": schema}},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    ) as stream:
-        response = stream.get_final_message()
-    if response.stop_reason == "refusal":
+    try:
+        response = _complete(
+            [{"role": "user", "content": prompt}], max_tokens, effort=GEN_EFFORT,
+            response_format={"type": "json_schema", "json_schema": {"name": "result", "schema": schema, "strict": True}},
+        )
+    except openai.BadRequestError:
+        # This model/provider doesn't support constrained ("strict") JSON output; fall back to
+        # asking in plain text and parsing whatever JSON object comes back.
+        log.info("Structured output not supported by this model; falling back to a plain-text JSON instruction")
+        plain_prompt = (
+            prompt + "\n\nRespond with ONLY a single JSON object matching this exact shape, with no other text "
+            "and no markdown code fences:\n" + json.dumps(schema)
+        )
+        response = _complete([{"role": "user", "content": plain_prompt}], max_tokens, effort=GEN_EFFORT)
+    choice = response.choices[0]
+    if choice.finish_reason == "content_filter":
         raise RuntimeError("Model declined")
-    if response.stop_reason == "max_tokens":
+    if choice.finish_reason == "length":
         raise RuntimeError("Response was cut off")
-    text = next(b.text for b in response.content if b.type == "text")
-    return json.loads(text)
+    return _extract_json(choice.message.content or "")
 
 
 def safe_json(prompt, schema):
     """Returns (data, error_message)."""
     try:
         return ask_json(prompt, schema), None
-    except anthropic.AuthenticationError:
+    except openai.AuthenticationError:
         return None, "The API key was rejected."
-    except anthropic.RateLimitError:
+    except openai.RateLimitError:
         return None, "Rate limited by the API. Try again in a moment."
-    except anthropic.APIStatusError as e:
+    except openai.APIStatusError as e:
         return None, f"API error {e.status_code}: {e.message}"
-    except anthropic.APIConnectionError:
+    except openai.APIConnectionError:
         return None, "Could not reach the AI service."
-    except (RuntimeError, ValueError, StopIteration) as e:
+    except (RuntimeError, ValueError, json.JSONDecodeError) as e:
         return None, f"AI generation failed: {e}"
 
 
@@ -195,14 +227,14 @@ def safe_ask(mode, context, question, history):
     """Returns (text, source) where source is 'ai' or 'scripted' (None text => use fallback)."""
     try:
         return ask(mode, context, question, history), "ai"
-    except anthropic.AuthenticationError:
-        log.error("Anthropic API key was rejected; using scripted fallback")
-    except anthropic.RateLimitError:
+    except openai.AuthenticationError:
+        log.error("OpenRouter API key was rejected; using scripted fallback")
+    except openai.RateLimitError:
         log.warning("Rate limited; using scripted fallback")
-    except anthropic.APIStatusError as e:
-        log.error("Anthropic API error %s: %s", e.status_code, e.message)
-    except anthropic.APIConnectionError:
-        log.error("Could not reach the Anthropic API; using scripted fallback")
+    except openai.APIStatusError as e:
+        log.error("OpenRouter API error %s: %s", e.status_code, e.message)
+    except openai.APIConnectionError:
+        log.error("Could not reach OpenRouter; using scripted fallback")
     except RuntimeError as e:
         if ENABLED:
             log.warning("AI call failed: %s", e)
