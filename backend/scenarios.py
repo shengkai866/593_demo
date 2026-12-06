@@ -63,16 +63,14 @@ SCENARIOS = {
                 "id": "fix",
                 "kind": "necessary",
                 "summary": "The counter resets to 0 instead of 1",
-                "code_refs": ["streak.py:8-9"],
+                "code_refs": ["streak.py:7-11", "streak.py:12-13"],
                 "code_explanation": (
-                    "The function compares the current value with the previous value. If they match, it increases "
-                    "the counter tracking the current streak."
+                    "The loop extends the counter for matching neighbors and resets it when they differ. "
+                    "The function tracks the largest counter seen and returns it."
                 ),
                 "refs": ["streak.py:10-11"],
                 "why_fails": (
-                    "When two consecutive values differ, a new streak begins with the current element. However, "
-                    "the code sets current to 0, even though the new streak already contains one element. This "
-                    "causes subsequent streaks to be undercounted."
+                    "Resetting current to 0 skips the first element of each new streak."
                 ),
                 "current_behavior": "With the current code, `longest_streak([3, 3, 5, 5, 5])` returns `2`.",
                 "correct_behavior": "It should return `3`.",

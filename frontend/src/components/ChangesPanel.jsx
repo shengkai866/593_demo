@@ -109,11 +109,11 @@ function ChangeCard({ p, view, call, showRef, setToast, goStage }) {
       <RichText text={p.why_fails} onRef={show} />
       <div className="behavior-grid">
         <div className="behavior current">
-          <div className="behavior-label">What the code does now</div>
+          <div className="behavior-label">Current behavior</div>
           <RichText text={p.current_behavior} onRef={show} />
         </div>
         <div className="behavior correct">
-          <div className="behavior-label">What correct code should do</div>
+          <div className="behavior-label">Expected behavior</div>
           <RichText text={p.correct_behavior} onRef={show} />
         </div>
       </div>
@@ -133,11 +133,11 @@ function ChangeCard({ p, view, call, showRef, setToast, goStage }) {
       ))}
 
       <h4>3 · Why it works</h4>
-      <dl className="kv">
-        <dt>Why this change</dt><dd><RichText text={p.change.why} onRef={show} /></dd>
-        <dt>AI's claimed effect</dt><dd><RichText text={p.change.claimed_effect} onRef={show} />
-          <div className="muted small">This is the AI's claim. Check it against the code and the failing check.</div></dd>
-      </dl>
+      <RichText text={p.change.why} onRef={show} />
+      <details>
+        <summary>Predicted result</summary>
+        <RichText text={p.change.claimed_effect} onRef={show} />
+      </details>
 
       <h4>4 · Apply</h4>
       <div className="change-actions">

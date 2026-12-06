@@ -27,7 +27,7 @@ _client = openai.OpenAI(
 SYSTEM_PROMPT = """You are a programming tutor embedded in a learning tool for university students in an introductory programming course.
 
 How to answer:
-- Keep answers short: at most about 120 words unless the student asks for more.
+- Answer the question directly. For a walkthrough, use one short sentence per relevant block in execution order. Skip introductions and repeated points unless the student asks for more detail.
 - Whenever you mention code, cite it as [file.py:N] or [file.py:N-M] using the line numbers shown in the context. The interface turns these into links that highlight the code, so be precise.
 - Respect the student's current goals. If their goals do NOT include "fix", do not write corrected code; help them understand and let them find the change. If "fix" is included, you may show a minimal change.
 - Respect the course rules given in the context (for example, forbidden functions).
@@ -146,20 +146,21 @@ accounts for the root cause of the student's problem, plus ONE minimal code chan
 
 The proposal:
 - summary: a short phrase naming the root cause.
-- code_explanation: 1-2 sentences explaining what one relevant piece of the code does (e.g. a loop or a condition).
-  Plain text, no line numbers. code_refs: the code reference(s) that sentence describes.
-- why_fails: 1-3 sentences explaining why the original code produces the wrong behavior. refs: 1-3 code references
+- code_explanation: Walk through the relevant blocks in execution order. Use one short sentence per block,
+  showing how its value or decision feeds the next block. Omit diagnosis, fixes, and introductions.
+  Plain text, no line numbers. code_refs: references to those blocks in the same order.
+- why_fails: One short sentence naming the faulty operation and its consequence. refs: 1-3 code references
   to the lines responsible.
 - Code references have the form "file.py:N" or "file.py:N-M" using the line numbers shown.
 - why_fails, current_behavior, correct_behavior may cite code inline as [file.py:N] or [file.py:N-M].
 - current_behavior: what the CURRENT code does for a concrete input. correct_behavior: what correct code should do.
-- change.why: 1-2 sentences on how the change fixes the problem. change.claimed_effect: the result after the change
+- change.why: One short sentence explaining how the edit corrects that operation. Avoid repeating the diagnosis. change.claimed_effect: the result after the change
   for the same concrete input.
 - change.hunks: the complete fix, usually 1 edit. "old" must be one or more COMPLETE consecutive lines copied EXACTLY
   from the current file (same indentation, no line numbers); "new" is the replacement lines. Include only edits that
   are needed for the fix (no unrelated cleanups). label briefly describes the edit.
 Also return:
-- explain_again: a simpler re-explanation of the real cause (3-4 sentences, cite lines, no full fix).
+- explain_again: a simpler re-explanation of the real cause (1-2 short sentences, cite lines, no full fix).
 - new_approach: a different way to investigate (e.g. compare two inputs), 2-4 steps, no fix.
 
 {context}"""

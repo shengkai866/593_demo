@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { goalName, Collapsible } from './common.jsx'
 
 const GOAL_INFO = {
-  understand: "Learn how the code runs and what each part does. Works for any code, including code you didn't write.",
-  fix: 'Investigate a known or suspected problem: the likely issue, a suggested fix, and why it works. You decide '
-    + 'whether to apply it, and you can undo it afterwards.',
+  understand: 'See how the code runs, block by block.',
+  fix: 'Find the issue and review a suggested fix.',
 }
 
 export default function RequestPanel(props) {
@@ -40,7 +39,7 @@ function RequestForm({ view, call, showRef, onSent }) {
   return (
     <div className="panel">
       <h3>1 · What do you want help with?</h3>
-      <p className="muted small">Choose one or both. You can change this later without losing anything.</p>
+      <p className="muted small">Choose one or both. Selecting Fix opens the repair panel first.</p>
       <div className="goal-cards">
         {['understand', 'fix'].map((g) => (
           <label key={g} className={`goal-card ${goals.includes(g) ? 'on' : ''}`}>
@@ -58,11 +57,11 @@ function RequestForm({ view, call, showRef, onSent }) {
           placeholder="e.g. Understand why my program gives an unexpected result" />
       </label>
 
-      <h3>2 · Describe the problem</h3>
+      <h3>2 · What would you like to know?</h3>
       <label className="field">
-        <span>What happens, and what did you expect?</span>
+        <span>{goals.includes('fix') ? 'What happens, and what did you expect?' : 'Which part would you like explained?'}</span>
         <textarea rows={3} value={problem} onChange={(e) => setProblem(e.target.value)}
-          placeholder={`e.g. ${sc.problem_hint}`} />
+          placeholder={goals.includes('fix') ? sc.problem_hint : 'e.g. How does the loop use the previous value?'} />
       </label>
 
       <h3>3 · Choose what the AI can see</h3>

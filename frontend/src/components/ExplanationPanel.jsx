@@ -21,7 +21,7 @@ function Explanation({ view, call, showRef, log, toChange, addFixGoal }) {
   return (
     <div className="panel">
       <div className="panel-intro">
-        Read the AI's explanation against the code on the left. Click a code reference to highlight that code.
+        Select a reference to highlight the code.
       </div>
 
       <div className="explanation">
@@ -43,7 +43,7 @@ function Explanation({ view, call, showRef, log, toChange, addFixGoal }) {
           {hasFix ? (
             <button className="btn btn-preview" onClick={() => toChange(p.id)}>Go to Fix My Code →</button>
           ) : (
-            <button className="btn btn-secondary" onClick={addFixGoal}>Found a problem? Add "Fix My Code" →</button>
+            <button className="btn btn-secondary" onClick={addFixGoal}>Add Fix My Code →</button>
           )}
         </div>
       </div>

@@ -116,11 +116,11 @@ The top-right corner shows **AI connected** if the key works, or **AI offline: s
    | Explanation and suggested change | (always generated) | The AI writes one explanation of the root cause and one change that fixes it, after you describe the problem |
 
    Then work through the steps:
-   1. *Ask for help*: choose one goal to start — **Understand My Code** or **Fix My Code** — describe the problem,
+   1. *Ask for help*: choose **Understand My Code**, **Fix My Code**, or both. Selecting Fix opens the repair panel first. Describe your question
       and choose what the AI can see.
    2. *Understand My Code*: only the AI's explanation of what the relevant code does and how the parts work
       together. Click code references to highlight them, and ask follow-up questions. If you find a problem here,
-      click **Add "Fix My Code"** to pull in the Fix section without losing this explanation.
+      click **Add Fix My Code** to pull in the Fix section without losing this explanation.
    3. *Fix My Code* (shown once that goal is chosen, from the start or added later): **1. Likely issue**, **2.
       Suggested fix**, **3. Why it works**, and **4. Apply** — with one **Apply** button, plus trying the change on
       the checks without applying it, rejecting it, or undoing it.

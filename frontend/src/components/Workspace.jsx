@@ -16,11 +16,8 @@ const STAGES = [
   { id: 'checks', title: 'Run checks' },
 ]
 
-/** Fix My Code opens directly when that was the goal chosen when the request was sent (with no
- * Understand goal alongside it); otherwise Understand My Code opens first. */
 function initialStage(v) {
-  const goals = v.goal.goals
-  return goals.includes('fix') && !goals.includes('understand') ? 'changes' : 'explain'
+  return v.goal.goals.includes('fix') ? 'changes' : 'explain'
 }
 
 export default function Workspace({ pid, idx, studyMode, onFinished }) {
