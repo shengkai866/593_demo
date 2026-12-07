@@ -1,0 +1,19 @@
+participant_id,task_id,programming_proficiency,python_experience,python_frequency_3months,ai_usage_frequency_3months,ai_tools_used,r5_code_identification_correct,r6_root_cause_correct,r6_fix_rationale_correct,goal_alignment_rating (5_completely_aligned),overall_satisfaction_rating (5_very_satisfied)
+00,longest_streak,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,0,1,1,4,4
+00,first_index,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,0,0,1,3,3
+00,moving_averages,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,1,0,1,4,4
+11,longest_streak,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,0,1,0,5,5
+11,moving_averages,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,1,0,0,5,5
+11,first_index,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,0,0,0,5,5
+22,first_index,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,1,0,1,5,5
+22,longest_streak,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,0,0,0,5,5
+22,moving_averages,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,1,1,0,5,4
+33,longest_streak,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,1,0,1,4,3
+33,first_index,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,1,0,1,3,4
+33,moving_averages,Beginner,I have used Python a few times.,Less than once a month,Less than once a month,ChatGPT;Claude;Cursor;Gemini,1,1,0,4,5
+44,longest_streak,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,1,1,0,4,5
+44,moving_averages,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,1,0,1,5,4
+44,first_index,Beginner,I have some experience writing Python programs.,A few times a month,Less than once a month,ChatGPT,0,1,0,4,4
+55,first_index,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,1,1,0,4,5
+55,longest_streak,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,0,1,1,5,4
+55,moving_averages,Basic,I have used Python a few times.,Less than once a month,Less than once a month,Gemini,1,0,1,4,5
